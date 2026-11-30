@@ -62,7 +62,33 @@ Install revision dependencies with `python -m pip install -e ".[revision]"`. For
 
 The clinical module accepts aligned, authorized local arrays in hours since each patient's monitoring origin, using `+inf` for no alert. `shared_onset`, `lead_windows` and `onset_location` take the unchanged primary-evaluable event subset with one column per policy; `right_endpoint_reference` takes the full cohort and its original event/evaluability masks. `alert_concordance` accepts a chosen frozen population. These functions return aggregates without loading clinical files. Follow the S1 README for its distinct nanosecond timeline interface and landmark policy semantics.
 
-No patient-level clinical data, derived scores, alert times or trajectories are distributed. Complete reproduction of restricted clinical analyses still requires authorized data access and the corresponding local preparation. No tests, bootstrap runs, simulations, model training, threshold selection or clinical TEST analyses were rerun for this release; the included synthetic test files are source artifacts only.
+No patient-level clinical data, derived scores, alert times or trajectories are distributed. Complete reproduction of restricted clinical analyses still requires authorized data access and the corresponding local preparation. The `v1.1.0-jbi-revision` release packaged existing method and test sources without rerunning the original analyses.
+
+### Short-stay and baseline-creatinine sensitivity (`JBI`)
+
+`scripts.revision.short_stay` selects the additional ICU stays for C24-S, scores their prepared features with frozen models, combines their first alerts with archived C48 results, and describes coverage and outcome observability in C24-L. Use Python 3.12 and `python -m pip install -e ".[real-data]" "pyarrow==25.0.1"`. Use the original numeric environment for exact frozen-score replay.
+
+From the repository root, pass one authorized local input directory per database. Use `mimic` or `eicu` in both commands:
+
+```bash
+python -m scripts.revision.short_stay select mimic --inputs restricted/prepared --output restricted/short_cohort.parquet
+python -m scripts.revision.short_stay evaluate mimic --inputs restricted/prepared --frozen-root restricted/study --output restricted/summary.json --timing
+```
+
+Prepare the following Parquet files within the credentialed environment using the study's original ingestion, unit conversion, exclusions, split and feature pipeline. Use consistent local keys and boolean flags. All times expressed in hours use the 24-hour decision origin unless specified otherwise.
+
+| Input | Required fields and preparation |
+| --- | --- |
+| `stays` | `study_id, patient_id, stay_id, adult, split, los_h, historical_eligible, coverage_supported, C0`. Use realized ICU LOS since ICU admission, including all structurally valid adult and nonadult stay rows before first-stay selection. Use the frozen MIMIC-IV proxy temporal or eICU hospital split. For MIMIC-IV supply `intime` for chronological order. For eICU supply `encounter_id, visit, clinical_eligible`, retaining original visit ordinals as strings and all encounters relevant to selection. The eligibility flag applies historical clinical, baseline, quality, pre-origin positivity and measurement-support criteria. For coverage, use historical baseline support with original exclusions in MIMIC-IV, and baseline support with unit/time quality in eICU. |
+| `c48_static`, `development` | `patient_id, stay_id` for the original static 48-hour selections and original development membership, respectively. |
+| `creatinine` | `study_id, hour, value` for valid same-time-collapsed creatinine series spanning the relaxed risk set, in mg/dL. Keep the retrospective baseline `C0` in `stays` fixed. |
+| `c48_outcomes`, `c48_alerts` | Archived supported outcomes with `study_id, stay_id, C0, D, L, U, H, finite_bracket, primary_evaluable`. Export archived r=0.10 first-alert hours for the scored stays as `study_id, ELASTIC_NET, XGBOOST, TREND`, using `+inf` for no alert. |
+| `short_grid` | `study_id, hour_index` plus the ordered canonical imputed model inputs. Build the original hourly grid for selected non-events and events with finite brackets, from hour zero through H and strictly before U for events. Apply the original feature recipe and fitted imputation/encoding constants to these rows. |
+| `c48_grid`, `c48_scores`, `baseline_source` | Required for `--timing`. Use the archived C48 canonical grid and model scores keyed by `study_id, hour_index`, with the three model names as score columns. Both grids also require `raw_creatinine_last` before imputation. Supply the valid, deduplicated source rows underlying historical C0 for both arms as `study_id, observed_h, available_h, value`; retain separate observations at the same hour before taking the median. Use source chart/store times for MIMIC-IV and result/revision offsets for eICU. Missing availability uses observation time. |
+
+The frozen root must provide the original study layout with MIMIC-IV R3.5 feature, R4 model and R5 policy locks or eICU E2 feature and E3 model/policy locks, their training medians and scaling CSVs, and the fitted NPZ and UBJ files referenced by the model locks. The runner uses the original r=0.10 thresholds and XGBoost iteration limits. `--timing` filters the original baseline source window at each decision, updates the three C0-dependent inputs and their retained missingness indicators, and omits decisions with no timely C0. It preserves the historical outcome and compares both inputs on common prediction support.
+
+Preparing the inputs requires credentialed MIMIC-IV 3.1 or eICU-CRD 2.0 access and authorized access to the original study feature pipeline, frozen assets, split membership and restricted C48 archives. Contact the corresponding author for access to the necessary study materials. The public code starts at these prepared inputs. Keep inputs and outputs in the authorized environment.
 
 ## Tests
 
